@@ -4,7 +4,10 @@
   "description": "Simple function call graph instrumentation generator.",
   "main": "call-trace.js",
   "bin": "call-trace.js",
-  "scripts": {},
+  "scripts": {
+    "build": "./build.js",
+    "test": "node --test test/call-trace.test.mjs"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/brendankenny/call-trace.git"
@@ -16,7 +19,11 @@
   },
   "homepage": "https://github.com/brendankenny/call-trace#readme",
   "dependencies": {
-    "acorn": "^3.0.2",
+    "acorn": "^8.8.2",
+    "acorn-walk": "^8.2.0",
     "yargs": "^3.32.0"
+  },
+  "devDependencies": {
+    "google-closure-compiler": "^20160208.1.0"
   }
 }

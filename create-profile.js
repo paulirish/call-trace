@@ -21,7 +21,7 @@ function createProfile(traceInfo) {
    * @param {number} id
    */
   function CPUProfileNode(fileName, fnName, callUID, id) {
-    var fnDesc = /^(.+)_(\d+)_(\d+)$/.exec(fnName);
+    const fnDesc = /^(.+)_(\d+)_(\d+)$/.exec(fnName);
 
     this.functionName = fnDesc[1];
     // TODO(bckenny): assumes a single file
@@ -53,15 +53,15 @@ function createProfile(traceInfo) {
         throw new Error('trace ended before exiting all entered functions');
       }
 
-      var childCallUid = walkState.trace[walkState.traceCursor];
+      const childCallUid = walkState.trace[walkState.traceCursor];
       if (childCallUid < 0) {
         throw new Error('invalid trace: exit of function not currently inside.');
       }
 
       // Grab the child node for the next call.
-      var childNode = null;
+      let childNode = null;
       // Linear search of children array (in practice very few children per node).
-      for (var i = 0; i < node.children.length; i++) {
+      for (let i = 0; i < node.children.length; i++) {
         if (node.children[i].callUID === childCallUid) {
           childNode = node.children[i];
           break;
@@ -78,7 +78,7 @@ function createProfile(traceInfo) {
       // Register a sample hit for child entry.
       childNode.hitCount++;
       walkState.profileSamples.push(childNode.id);
-      var childEnterμs;
+      let childEnterμs;
       if (walkState.timestamps) {
         childEnterμs = walkState.timestamps[walkState.traceCursor] * 1000;
       } else {
@@ -99,7 +99,7 @@ function createProfile(traceInfo) {
       if (walkState.timestamps) {
         childNode.hitCount++;
         walkState.profileSamples.push(childNode.id);
-        var childExitμs = walkState.timestamps[walkState.traceCursor] * 1000;
+        const childExitμs = walkState.timestamps[walkState.traceCursor] * 1000;
         walkState.profileTimestamps.push(Math.floor(childExitμs));
 
         // Exit child in trace.
@@ -108,7 +108,7 @@ function createProfile(traceInfo) {
         // Register a sample 1 μs after exit of child for parent node.
         node.hitCount++;
         walkState.profileSamples.push(node.id);
-        var selfReentryμs = childExitμs + 1;
+        const selfReentryμs = childExitμs + 1;
         walkState.profileTimestamps.push(Math.floor(selfReentryμs));
       } else {
         // Exit child in trace.
@@ -119,9 +119,9 @@ function createProfile(traceInfo) {
 
 
   // Head uses unique `callUID` greater than all existing unique trace ids.
-  var head = new CPUProfileNode('', '(root)_0_0', traceInfo.fns.length, 1);
+  const head = new CPUProfileNode('', '(root)_0_0', traceInfo.fns.length, 1);
 
-  var walkState = {
+  const walkState = {
     traceCursor: 0,
     // TODO(bckenny): assumes a single file
     fileName: traceInfo.file,
@@ -142,8 +142,8 @@ function createProfile(traceInfo) {
 
   walkTraceNode(head, walkState);
 
-  var startTime;
-  var endTime;
+  let startTime;
+  let endTime;
   if (traceInfo.d) {
     // Use actual timestamps.
     startTime = traceInfo.d[0];
