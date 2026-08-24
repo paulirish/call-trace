@@ -3,16 +3,16 @@
 /* jshint node:true, esnext: true */
 'use strict';
 
-var fs = require('fs');
+const fs = require('fs');
 
-var profileReporter = require('./create-profile.js');
+const profileReporter = require('./create-profile.min.js');
 
-var acorn = require('acorn');
-var walk = require('acorn/dist/walk');
+const acorn = require('acorn');
+const walk = require('acorn-walk');
 
-var TRACE_VAR = '_$wɔk';
+const TRACE_VAR = '_$wɔk';
 
-var argv = require('yargs')
+const argv = require('yargs')
     .usage('Usage: call-trace <file> [--time]')
     .demand(1, 1)
     .strict()
@@ -24,27 +24,27 @@ var argv = require('yargs')
     })
     .argv;
 
-var src = fs.readFileSync(argv._[0], 'utf8');
-console.log(instrumentCode(src));
+const src = fs.readFileSync(argv._[0], 'utf8');
+const instrumentedCode = instrumentCode(src);
+console.log(instrumentedCode);
 
 // Adapted from acorn.walk.ancestor to do pre-order visits and track more state.
-function walkAST(node, visitors, state) {
-  var base = walk.base;
-  state = state || {};
+function walkAST(node, visitors, state = {}) {
+  const { base } = walk;
   if (!state.ancestors) {
     state.ancestors = [];
   }
 
   (function c(node, state, override) {
     // Create a new shallow copy of state if not reusable for this node.
-    var ancestors = state.ancestors;
+    const { ancestors } = state;
     if (node !== ancestors[ancestors.length - 1]) {
-      state = Object.assign({}, state);
+      state = { ...state };
       state.ancestors = ancestors.slice();
       state.ancestors.push(node);
     }
 
-    var type = override || node.type;
+    const type = override || node.type;
 
     // Call any supplied visitor for node type. This visits the parent node
     // before children.
@@ -71,7 +71,7 @@ function functionIdFromAssignment(node) {
     throw new Error('unhandled AssignmentExpression LHS form');
   }
 
-  var propertyName = '';
+  let propertyName = '';
   if (!node.computed) {
     propertyName = node.property.name;
   } else {
@@ -85,14 +85,14 @@ function functionIdFromAssignment(node) {
   }
 
   // Recursively parse object.
-  var id = functionIdFromAssignment(node.object) + '.' + propertyName;
+  const id = `${functionIdFromAssignment(node.object)}.${propertyName}`;
 
   // Strip out any 'prototype' before returning.
   return id.replace('prototype.', '');
 }
 
 function extractFunctionInfo(code, node, parent) {
-  var fnInfo = {
+  const fnInfo = {
     range: node.range,
     lineNumber: node.loc.start.line,
     columnNumber: node.loc.start.column,
@@ -100,19 +100,19 @@ function extractFunctionInfo(code, node, parent) {
     blockEnd: node.body.range[1]
   };
 
-  // TODO(bckenny): ArrowFunctionExpression
   if (node.type === 'ArrowFunctionExpression') {
-    throw new Error('arrow functions not yet supported.');
+    fnInfo.name = "(anon arrow)";
+    return fnInfo;
   }
 
   if (node.type === 'FunctionDeclaration') {
-    fnInfo.name = node.id.name;
+    fnInfo.name = node.id ? node.id.name : '(anonymous)';
     return fnInfo;
   }
 
   if (node.type === 'FunctionExpression') {
     // If function expression has an identifier, just use that.
-    if (node.id && node.id.name) {
+    if (node.id?.name) {
       fnInfo.name = node.id.name;
       return fnInfo;
     }
@@ -132,8 +132,25 @@ function extractFunctionInfo(code, node, parent) {
       fnInfo.name = '(anonymous)';
       return fnInfo;
     }
+    if (parent.type === 'Property' || parent.type === 'PropertyDefinition' || parent.type === 'MethodDefinition') {
+      if (parent.key && parent.key.type === 'Identifier') {
+        fnInfo.name = parent.key.name;
+        return fnInfo;
+      } else if (parent.key && parent.key.type === 'Literal') {
+        fnInfo.name = String(parent.key.value);
+        return fnInfo;
+      } else {
+        fnInfo.name = '(anonymous)';
+        return fnInfo;
+      }
+    }
+    if (parent.key && parent.key.name) {
+      fnInfo.name = parent.key.name;
+      return fnInfo;
+    }
 
-    throw new Error('unhandled type of FunctionExpression at line ' + node.loc.start.line);
+    fnInfo.name = '(anonymous)';
+    return fnInfo;
   }
 }
 
@@ -148,12 +165,27 @@ function isFunction(node) {
  * @param {!Object} fnInfo
  */
 function fnMapName(fnInfo) {
-  return fnInfo.name + '_' + fnInfo.lineNumber + '_' + fnInfo.columnNumber;
+  return `${fnInfo.name}_${fnInfo.lineNumber}_${fnInfo.columnNumber}`;
 }
 
 function functionVisitor(node, state) {
-  var parent = state.ancestors[state.ancestors.length - 2];
-  var fnInfo = extractFunctionInfo(src, node, parent);
+  const parent = state.ancestors[state.ancestors.length - 2];
+  const fnInfo = extractFunctionInfo(src, node, parent);
+
+  if (node.type === 'ArrowFunctionExpression' && node.body.type !== 'BlockStatement') {
+    state.entryList.push({
+      index: state.functionList.length,
+      loc: node.body.range[0],
+      isArrowExpression: true
+    });
+    state.exitList.push({
+      index: state.functionList.length,
+      loc: node.body.range[1],
+      type: 'ARROW_EXPRESSION_END'
+    });
+    state.functionList.push(fnMapName(fnInfo));
+    return;
+  }
 
   // For every function, add an entry, an exit, and the function name to state.
   state.entryList.push({
@@ -173,13 +205,14 @@ function functionVisitor(node, state) {
 
 function returnVisitor(node, state) {
   // Find containing function up ancestor chain.
-  var ancestors = state.ancestors;
-  for (var i = ancestors.length - 2; i >= 0 && !isFunction(ancestors[i]); i--) {}
+  const { ancestors } = state;
+  let i = ancestors.length - 2;
+  for (; i >= 0 && !isFunction(ancestors[i]); i--) {}
 
-  var containingInfo = extractFunctionInfo(src, ancestors[i], ancestors[i - 1]);
-  var containingIndex = state.functionList.indexOf(fnMapName(containingInfo));
+  const containingInfo = extractFunctionInfo(src, ancestors[i], ancestors[i - 1]);
+  const containingIndex = state.functionList.indexOf(fnMapName(containingInfo));
   if (containingIndex === -1) {
-    throw new Error('containing function ' + containingInfo.name + ' not found');
+    throw new Error(`containing function ${containingInfo.name} not found`);
   }
 
   // Exit insertion depends on if returning a value.
@@ -208,8 +241,10 @@ function returnVisitor(node, state) {
 }
 
 function createEntryTrace(entry) {
-  var traceIn = `\n${TRACE_VAR}.in(${entry.index});`;
-  // var traceIn = `\n${TRACE_VAR}.t.push(id);`;
+  if (entry.isArrowExpression) {
+    return `{\n${TRACE_VAR}.in(${entry.index}); var ${TRACE_VAR}Var; return ${TRACE_VAR}Var = `;
+  }
+  let traceIn = `\n${TRACE_VAR}.in(${entry.index});`;
   if (entry.needReturnVar) {
     traceIn += ` var ${TRACE_VAR}Var;`;
   }
@@ -218,6 +253,9 @@ function createEntryTrace(entry) {
 }
 
 function createExitTrace(exit) {
+  if (exit.type === 'ARROW_EXPRESSION_END') {
+    return `, ${TRACE_VAR}.out(${exit.index}), ${TRACE_VAR}Var;\n}`;
+  }
   if (exit.type === 'RETURN_EMPTY') {
     return ` ${TRACE_VAR}.out(${exit.index}), void 0`;
 
@@ -234,14 +272,16 @@ function createExitTrace(exit) {
 }
 
 function instrumentCode(src) {
-  var ast = acorn.parse(src, {
+  const ast = acorn.parse(src, {
+    sourceType: 'module',
+    ecmaVersion: 'latest',
     allowHashBang: true,
     ranges: true,
     locations: true
   });
 
   // Dummy first function entry so that all functions have non-zero indices.
-  var walkerState = {
+  const walkerState = {
     entryList: [{index: 0, loc: -1, needReturnVar: false}],
     exitList: [],
     functionList: [''],
@@ -259,18 +299,18 @@ function instrumentCode(src) {
   walkerState.exitList.sort((a, b) => a.loc - b.loc);
 
   // Move from end of the source to beginning, inserting traces along the way.
-  var i = walkerState.entryList.length - 1;
-  var j = walkerState.exitList.length - 1;
+  let i = walkerState.entryList.length - 1;
+  let j = walkerState.exitList.length - 1;
   while (true) {
-    var fnEntry = i > 0 ? walkerState.entryList[i] : null;
-    var fnExit = j > -1 ? walkerState.exitList[j] : null;
+    const fnEntry = i > 0 ? walkerState.entryList[i] : null;
+    const fnExit = j > -1 ? walkerState.exitList[j] : null;
     if (!fnEntry && !fnExit) {
       break;
     }
 
-    var trace;
-    var loc;
-    if (!fnExit || fnEntry.loc > fnExit.loc) {
+    let trace;
+    let loc;
+    if (!fnExit || (fnEntry && fnEntry.loc > fnExit.loc)) {
       trace = createEntryTrace(fnEntry);
       loc = fnEntry.loc;
       i--;
@@ -284,7 +324,7 @@ function instrumentCode(src) {
   }
 
   // Finally, add instrumentation preamble.
-  var output = `var ${TRACE_VAR} = {\n` +
+  let output = `var ${TRACE_VAR} = {\n` +
     `  file: '${argv._[0]}',\n` +
     `  fns: ['${walkerState.functionList.join('\',\'')}'],\n` +
     '  t: [],\n';
@@ -301,5 +341,5 @@ function instrumentCode(src) {
   }
   output += '  getReport: function() {return this._createProfile(this);},\n' +
       '  _createProfile: ' + profileReporter.toString() + '\n';
-  return output + '};\n' + src;
+  return `${output}};\n${src}`;
 }

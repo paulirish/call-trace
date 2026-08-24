@@ -1,0 +1,23 @@
+{
+  "name": "modern-call-trace",
+  "version": "1.0.0",
+  "description": "2026-ready modern TypeScript call trace instrumenter",
+  "type": "module",
+  "main": "./dist/cli.js",
+  "bin": "./dist/cli.js",
+  "scripts": {
+    "build": "esbuild src/cli.ts --bundle --platform=node --format=esm --outfile=dist/cli.js --packages=external",
+    "test": "node --test --experimental-strip-types test/call-trace.test.ts"
+  },
+  "dependencies": {
+    "acorn": "^8.8.2",
+    "acorn-walk": "^8.2.0",
+    "magic-string": "^0.30.0",
+    "yargs": "^17.7.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "esbuild": "^0.19.0",
+    "typescript": "^5.0.0"
+  }
+}
